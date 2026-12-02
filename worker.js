@@ -473,8 +473,7 @@ const STYLE = `
   body { font: 14px/1.6 "Helvetica Neue", Helvetica, Arial, "Hiragino Sans", "Noto Sans JP", sans-serif;
          -webkit-font-smoothing: antialiased; }
   a { color: inherit; }
-  header { display: flex; align-items: center; justify-content: space-between; padding: 22px 40px; }
-  .brand { font-weight: 700; letter-spacing: .32em; font-size: 13px; }
+  header { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 22px 40px; }
   .btn { display: inline-flex; align-items: center; gap: 8px; padding: 7px 16px; color: var(--fg);
          background: transparent; border: 1px solid var(--fg); font: inherit; font-size: 11px;
          letter-spacing: .16em; text-transform: uppercase; text-decoration: none; cursor: pointer;
@@ -499,9 +498,6 @@ const STYLE = `
   .apphead { padding: 18px 40px; color: var(--dim); font-size: 10px; letter-spacing: .24em; }
   .app { display: grid; grid-template-columns: 220px 1fr auto; gap: 24px; padding: 26px 40px 44px;
          border-top: 1px solid var(--line); min-height: 168px; }
-  .date { display: flex; align-items: baseline; gap: 10px; font-size: 15px; font-weight: 600; }
-  .date i { font-style: normal; color: #555; font-size: 9px; font-weight: 700; letter-spacing: .08em; }
-  .date b { min-width: 18px; font-weight: 600; }
   .name { font-size: 21px; font-weight: 500; text-transform: uppercase; letter-spacing: .01em; }
   .name[contenteditable="true"] { outline: none; border-bottom: 1px dashed #444; }
   .note { margin-top: 6px; color: var(--dim); font-size: 12px; }
@@ -542,7 +538,7 @@ function loginPage() {
   return `<!doctype html><html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>nunnu — admin</title>
 <style>${STYLE}</style></head><body>
-<header><a class="brand" href="/" style="text-decoration:none">NUNNU</a><a class="btn ghost" href="/">Back</a></header>
+<header><a class="btn ghost" href="/">Back</a></header>
 <div class="rule"></div>
 <section><div class="label">Admin</div><div>
   <h1>管理画面</h1>
@@ -571,7 +567,6 @@ function page(admin) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>nunnu${admin ? ' — admin' : ''}</title><style>${STYLE}</style></head><body>
 <header>
-  <a class="brand" href="/" style="text-decoration:none">NUNNU</a>
   ${admin ? '<span><a class="btn ghost" href="/">Site</a> <a class="btn" href="/admin/logout">Logout</a></span>'
           : '<a class="btn" href="/admin">Admin</a>'}
 </header>
@@ -588,8 +583,6 @@ const ADMIN = ${admin ? 'true' : 'false'};
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const ymd = t => { const d = new Date(t * 1000); const p = n => String(n).padStart(2, '0');
-  return [p(d.getFullYear() % 100), p(d.getMonth() + 1), p(d.getDate())]; };
 const when = t => t ? new Date(t * 1000).toLocaleString('ja-JP') : '—';
 const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
 function say(el, text, cls) { el.textContent = text || ''; el.className = 'msg' + (cls ? ' ' + cls : ''); }
@@ -602,11 +595,6 @@ async function post(path, body) {
 }
 const api = (a, b) => post('/admin/api/' + a, b);
 
-function dateHtml(t) {
-  if (!t) return '<div class="date"><i>YY</i><b>--</b><i>MM</i><b>--</b><i>DD</i><b>--</b></div>';
-  const [y, m, d] = ymd(t);
-  return '<div class="date"><i>YY</i><b>' + y + '</b><i>MM</i><b>' + m + '</b><i>DD</i><b>' + d + '</b></div>';
-}
 
 // ------------------------------------------------------------------
 //  上：ライセンス（ユーザー = 申請 / オーナー = 発行管理）
@@ -714,7 +702,6 @@ function appsHtml(apps) {
   if (!apps.length) return '<div class="app"><div></div><div class="empty">' +
     (ADMIN ? '下の + Add でアプリを足してください' : 'まだありません') + '</div><div></div></div>';
   return apps.map(a => {
-    const latest = a.files[0];
     let right = '';
     if (ADMIN) {
       right = a.files.map(f => '<div class="file"><div class="meta"><b>v' + esc(f.version) + '</b><br>' +
@@ -731,8 +718,8 @@ function appsHtml(apps) {
         '<a class="btn dl" href="/dl/' + f.id + '" target="_blank" rel="noopener"><span>Download</span><span>↓</span></a></div>').join('')
         : '<div class="empty">準備中</div>';
     }
-    return '<div class="app"><div>' + dateHtml(latest && latest.uploaded_at) +
-      (ADMIN ? '<button class="btn ghost x" style="margin-top:22px" data-ad="' + a.id + '" title="アプリを消す">−</button>' : '') +
+    return '<div class="app"><div>' +
+      (ADMIN ? '<button class="btn ghost x" data-ad="' + a.id + '" title="アプリを消す">−</button>' : '') +
       '</div><div><div class="name"' + (ADMIN ? ' contenteditable="true" data-rn="' + a.id + '"' : '') + '>' +
       esc(a.name) + '</div>' + (a.note ? '<div class="note">' + esc(a.note) + '</div>' : '') +
       '</div><div class="files">' + right + '</div></div>';
