@@ -1,0 +1,4 @@
+node_modules/
+*.jwk
+.dev.vars
+.wrangler/

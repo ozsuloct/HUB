@@ -1,0 +1,93 @@
+{
+ "pub": {
+  "x": "bdd8f49d14276c9952e08d00eba56c0d36344aecb9b5ad699ed65689214cd777",
+  "y": "cb3a11b82b09a1721f35e9658257a1104e98382a63272edb6ee5af55044e919b"
+ },
+ "good": [
+  {
+   "msg": "NS-TEST0-AAAAA-BBBBB|win|abababababababababababababababababababababababababababababababab|1000000000",
+   "sig": "fd144369126c7ab1c175f6f2a0dd6b1e2abb05b17fb4552330883d4676d56ca791999d6e412020f5f3589206ded1575ab5f57e5dedd11c09187245476607739d"
+  },
+  {
+   "msg": "NS-TEST1-AAAAA-BBBBB|mac|abababababababababababababababababababababababababababababababab|1000000001",
+   "sig": "3f78f28ac06087bc3badc2679ece7212738a4d9c3ef8230bea3b7b406c404c2f5044ec1e5f9bddc87013d4061748055144e0b8fb4a351b918fa353b0c83df04c"
+  },
+  {
+   "msg": "NS-TEST2-AAAAA-BBBBB|win|abababababababababababababababababababababababababababababababab|1000000002",
+   "sig": "dd7ace92f5a6ce47158fcd6e1552a99fa0baef1f03b453ef624f6a4d42694de89a61fd4de7747bbf55b724b402dc412e79267f9fd18289ffdc66ecefbdb06d0e"
+  },
+  {
+   "msg": "NS-TEST3-AAAAA-BBBBB|mac|abababababababababababababababababababababababababababababababab|1000000003",
+   "sig": "9943e91919ca05738d0609d919674cabdbbd6ab3562b2f12ee1a54902cfdebbe081137a99ede811cc4013e7410f7ae993dd4f8fab962595d1cfb5ff9348a1382"
+  },
+  {
+   "msg": "NS-TEST4-AAAAA-BBBBB|win|abababababababababababababababababababababababababababababababab|1000000004",
+   "sig": "058c8013d0a588a40a97c79e7f35035f9a261593e7a282069d0f29041e9d51de583450213f7fabb2a4873568a8ddf76d0f9773feea536ec1e923e6a5d7eef5db"
+  },
+  {
+   "msg": "NS-TEST5-AAAAA-BBBBB|mac|abababababababababababababababababababababababababababababababab|1000000005",
+   "sig": "20ea69353bd392469882159266a254559981dc03c0b2f946635b3610dc4c3f80f39aa456500309eb54b55c67edb1bf9a663b43befce15d989495be84c3bfcccf"
+  },
+  {
+   "msg": "NS-TEST6-AAAAA-BBBBB|win|abababababababababababababababababababababababababababababababab|1000000006",
+   "sig": "99e3420ecdead6f0f1db2b5046f582f39dd955eac1dd5bda716b862678680cf6c3542fe7ee76ef908d32f7f059f9f041264d8dc9b9b7de54b78ba64f38da2bba"
+  },
+  {
+   "msg": "NS-TEST7-AAAAA-BBBBB|mac|abababababababababababababababababababababababababababababababab|1000000007",
+   "sig": "611a71fd903c2974078f86da2a42b52e801a9dd0159fc0959304c1c97d58f26e2d905b957478163f2c67c6bca9bf83dc6d447d48da5857379d3bff668c891c48"
+  },
+  {
+   "msg": "NS-TEST8-AAAAA-BBBBB|win|abababababababababababababababababababababababababababababababab|1000000008",
+   "sig": "c3d3a7631a72ee269c672b555740c25248ab6f0549e036bef400911df89d8167630b9a14e278d06f12753d584cb92ca2b15db23c025f80ddfdbac6dc98d286d4"
+  },
+  {
+   "msg": "NS-TEST9-AAAAA-BBBBB|mac|abababababababababababababababababababababababababababababababab|1000000009",
+   "sig": "096f638eb78967641692b8d2ef9d4cafc7e8f7d368cae8f14c66c5cdf687e9e24441161eae07709c04937f64af884a378c98218834db348365e6e09c34d11468"
+  },
+  {
+   "msg": "NS-TEST10-AAAAA-BBBBB|win|abababababababababababababababababababababababababababababababab|1000000010",
+   "sig": "0e23d97ff2ae895fa88b93bd80e21af3fd99d60f36b0554c08e89506ef0636c52dc372857515a12251665a53d0423733a37594794b02ba1b8b555b84330bb811"
+  },
+  {
+   "msg": "NS-TEST11-AAAAA-BBBBB|mac|abababababababababababababababababababababababababababababababab|1000000011",
+   "sig": "2f8ae776df32ba89a745f66ca091deef392c1b07f59ba245db593eb01f127cf74f194fb2155f56c8f9ebb36c71e07adc492d46ffc9a5e77b8aedff926472565e"
+  }
+ ],
+ "bad": [
+  {
+   "why": "one bit of r flipped",
+   "msg": "NS-TEST0-AAAAA-BBBBB|win|abababababababababababababababababababababababababababababababab|1000000000",
+   "sig": "fd144369127c7ab1c175f6f2a0dd6b1e2abb05b17fb4552330883d4676d56ca791999d6e412020f5f3589206ded1575ab5f57e5dedd11c09187245476607739d"
+  },
+  {
+   "why": "one bit of s flipped",
+   "msg": "NS-TEST0-AAAAA-BBBBB|win|abababababababababababababababababababababababababababababababab|1000000000",
+   "sig": "fd144369126c7ab1c175f6f2a0dd6b1e2abb05b17fb4552330883d4676d56ca791999d6e412020f5f3589206ded1575ab5f56e5dedd11c09187245476607739d"
+  },
+  {
+   "why": "expiry changed",
+   "msg": "NS-TEST0-AAAAA-BBBBB|win|abababababababababababababababababababababababababababababababab|9999999999",
+   "sig": "fd144369126c7ab1c175f6f2a0dd6b1e2abb05b17fb4552330883d4676d56ca791999d6e412020f5f3589206ded1575ab5f57e5dedd11c09187245476607739d"
+  },
+  {
+   "why": "another message",
+   "msg": "NS-TEST1-AAAAA-BBBBB|mac|abababababababababababababababababababababababababababababababab|1000000001",
+   "sig": "fd144369126c7ab1c175f6f2a0dd6b1e2abb05b17fb4552330883d4676d56ca791999d6e412020f5f3589206ded1575ab5f57e5dedd11c09187245476607739d"
+  },
+  {
+   "why": "r = 0",
+   "msg": "NS-TEST0-AAAAA-BBBBB|win|abababababababababababababababababababababababababababababababab|1000000000",
+   "sig": "000000000000000000000000000000000000000000000000000000000000000091999d6e412020f5f3589206ded1575ab5f57e5dedd11c09187245476607739d"
+  },
+  {
+   "why": "too short",
+   "msg": "NS-TEST0-AAAAA-BBBBB|win|abababababababababababababababababababababababababababababababab|1000000000",
+   "sig": "fd144369126c7ab1c175f6f2a0dd6b1e2abb05b17fb4552330883d4676d56ca791999d6e412020f5f3589206ded1575ab5f57e5dedd11c0918724547660773"
+  },
+  {
+   "why": "not hex",
+   "msg": "NS-TEST0-AAAAA-BBBBB|win|abababababababababababababababababababababababababababababababab|1000000000",
+   "sig": "zz144369126c7ab1c175f6f2a0dd6b1e2abb05b17fb4552330883d4676d56ca791999d6e412020f5f3589206ded1575ab5f57e5dedd11c09187245476607739d"
+  }
+ ]
+}
