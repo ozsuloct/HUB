@@ -354,6 +354,12 @@ async function adminApi(req, env, action) {
       .bind(name, (mx ? mx.n : 0) + 1, t).run();
     return json({ ok: true });
   }
+  if (action === 'app_note') {
+    //   アプリ名の下に小さく出す説明。空にすれば消える
+    await env.DB.prepare('UPDATE apps SET note = ? WHERE id = ?')
+      .bind(String(b.note || '').trim().slice(0, 200), Number(b.id)).run();
+    return json({ ok: true });
+  }
   if (action === 'app_rename') {
     const name = String(b.name || '').trim().slice(0, 60);
     if (!name) return json({ ok: false, msg: '名前を入れてください' }, 400);
@@ -500,7 +506,9 @@ const STYLE = `
          border-top: 1px solid var(--line); min-height: 168px; }
   .name { font-size: 21px; font-weight: 500; text-transform: uppercase; letter-spacing: .01em; }
   .name[contenteditable="true"] { outline: none; border-bottom: 1px dashed #444; }
-  .note { margin-top: 6px; color: var(--dim); font-size: 12px; }
+  .note { margin-top: 6px; color: var(--dim); font-size: 12px; white-space: pre-line; }
+  .in.notein { margin-top: 6px; color: var(--dim); font-size: 12px; padding: 4px 0; max-width: 460px;
+               border-bottom-color: #333; }
   .files { display: flex; flex-direction: column; gap: 10px; align-items: flex-end; }
   .file { display: flex; align-items: center; gap: 14px; }
   .file .meta { color: var(--dim); font-size: 11px; text-align: right; }
@@ -721,7 +729,10 @@ function appsHtml(apps) {
     return '<div class="app"><div>' +
       (ADMIN ? '<button class="btn ghost x" data-ad="' + a.id + '" title="アプリを消す">−</button>' : '') +
       '</div><div><div class="name"' + (ADMIN ? ' contenteditable="true" data-rn="' + a.id + '"' : '') + '>' +
-      esc(a.name) + '</div>' + (a.note ? '<div class="note">' + esc(a.note) + '</div>' : '') +
+      esc(a.name) + '</div>' +
+      (ADMIN ? '<input class="in notein" data-nt="' + a.id + '" value="' + esc(a.note) +
+               '" placeholder="説明（任意・名前の下に小さく出ます）" maxlength="200">'
+             : (a.note ? '<div class="note">' + esc(a.note) + '</div>' : '')) +
       '</div><div class="files">' + right + '</div></div>';
   }).join('');
 }
@@ -755,6 +766,10 @@ if (ADMIN) {
       await api('app_delete', { id: t.dataset.ad }); load();
     }
   };
+  $('apps').addEventListener('change', async e => {
+    const id = e.target.dataset && e.target.dataset.nt;
+    if (id) await api('app_note', { id, note: e.target.value });
+  });
   $('apps').addEventListener('blur', async e => {
     const id = e.target.dataset && e.target.dataset.rn;
     if (id) await api('app_rename', { id, name: e.target.textContent.trim() });

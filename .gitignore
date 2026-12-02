@@ -2,3 +2,8 @@ node_modules/
 *.jwk
 .dev.vars
 .wrangler/
+
+# Cloudflare の API トークンなど、手元に置いた秘密（絶対にコミットしない）
+トークン*.txt
+*token*.txt
+*.token

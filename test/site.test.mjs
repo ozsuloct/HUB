@@ -181,6 +181,20 @@ cookie = saved;
 r = await call('POST', '/admin/api/list', {});
 ok('downloads are counted', r.data.apps.find(a => a.id === sp).files[0].downloads === 1);
 
+await call('POST', '/admin/api/app_note', { id: sp, note: '  AE / C4D のイーズ <b>  ' });
+r = await call('GET', '/api/apps');
+ok('a short description can be set and is shown publicly',
+   r.data.apps.find(a => a.id === sp).note === 'AE / C4D のイーズ <b>');
+await call('POST', '/admin/api/app_note', { id: sp, note: 'x'.repeat(500) });
+r = await call('GET', '/api/apps');
+ok('it is kept short', r.data.apps.find(a => a.id === sp).note.length === 200);
+await call('POST', '/admin/api/app_note', { id: sp, note: '' });
+r = await call('GET', '/api/apps');
+ok('and an empty one clears it', r.data.apps.find(a => a.id === sp).note === '');
+cookie = '';
+r = await call('POST', '/admin/api/app_note', { id: sp, note: 'hack' });
+ok('setting it needs the admin login', r.status === 401);
+cookie = saved;
 await call('POST', '/admin/api/app_rename', { id: sp, name: 'SPEEMO' });
 await call('POST', '/admin/api/app_delete', { id: sp });
 r = await call('POST', '/admin/api/list', {});
