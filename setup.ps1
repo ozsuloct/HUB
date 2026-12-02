@@ -27,14 +27,14 @@ param(
     [Parameter(Mandatory = $true)][string] $Token,
     [Parameter(Mandatory = $true)][string] $AdminPass,
     [string] $AccountId = "",
-    [string] $WorkerName = "nunnu",
+    [string] $WorkerName = "hub",
     # Draw and Sketch のときの台帳を引き継ぐ
     [string] $DbName = "drawandsketch",
     # 置き換えたあとに消す古い Worker（Draw and Sketch のときのサーバ）。消さないなら ""
     [string] $OldWorker = "das-license",
     [string] $KeyFile = (Join-Path $env:USERPROFILE ".nunnu\sign_key.jwk"),
     # プラグインに埋め込んである接続先。違っていたら最後に知らせる
-    [string] $ExpectedHost = "https://nunnu.kotja061530556.workers.dev"
+    [string] $ExpectedHost = "https://hub.nunnu.workers.dev"
 )
 
 $ErrorActionPreference = "Stop"
@@ -119,6 +119,29 @@ if ($AccountId -eq "") {
     $AccountId = $acc.result[0].id
 }
 Say "アカウント: $AccountId"
+
+# ---------------------------------------------------------------------
+Step "サイトの URL を確かめています"
+#   プラグインに入っている接続先（$ExpectedHost）と同じ URL になるか、先に確かめる。
+#   URL は «Worker の名前.アカウントのサブドメイン.workers.dev»。
+#   サブドメインはダッシュボードの «Workers と Pages» で変える（無料）
+$sub0 = CFTry GET "/accounts/$AccountId/workers/subdomain"
+$sub0Name = $null
+if ($sub0 -and $sub0.success) { $sub0Name = $sub0.result.subdomain }
+if ($sub0Name) {
+    $willBe = "https://$WorkerName.$sub0Name.workers.dev"
+    if ($willBe -ne $ExpectedHost) {
+        Die @"
+このまま作ると URL が $willBe になり、プラグインの接続先 $ExpectedHost と合いません。
+
+  サブドメイン（今は «$sub0Name»）を変えてから、もう一度流してください:
+    1. https://dash.cloudflare.com/$AccountId/workers-and-pages を開く
+    2. 右側の «サブドメイン» の «変更»（Change）で、接続先の真ん中の部分に変える
+  その名前が使えなかったときは、使えた名前を教えてもらえればプラグイン側を合わせます。
+"@
+    }
+    Say "OK: $willBe"
+}
 
 # ---------------------------------------------------------------------
 Step "D1 データベースを用意しています"
