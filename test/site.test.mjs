@@ -134,54 +134,58 @@ r = await call('POST', '/admin/api/issue', { email: 'direct@example.com', name: 
 ok('the owner can also issue directly', /^NS-/.test(r.data.key || ''));
 
 // ------------------------------------------------------------------
-head('5. apps: add, upload, keep two versions, download');
+head('5. apps: add, register Drive links, keep two versions, download');
 await call('POST', '/admin/api/app_add', { name: 'Speemo' });
 await call('POST', '/admin/api/app_add', { name: 'Draw and Sketch' });
 r = await call('POST', '/admin/api/list', {});
 const sp = r.data.apps.find(a => a.name === 'Speemo').id;
 ok('apps can be added', r.data.apps.length === 2);
 
-const zip = n => new Uint8Array(Buffer.from('PK' + 'x'.repeat(n)));
-const up = (app, v, name, body) => call('POST', `/admin/upload?app=${app}&version=${encodeURIComponent(v)}&filename=${encodeURIComponent(name)}`, body);
+const drive = n => `https://drive.google.com/file/d/FILE${n}/view?usp=sharing`;
+const link = (app, version, url) => call('POST', '/admin/api/link_add', { app, version, url });
 for (const v of ['1.0.0', '1.1.0', '1.2.0']) {
-  r = await up(sp, v, `speemo_${v}.zip`, zip(100 + v.length));
-  await new Promise(res => setTimeout(res, 1100));   // 上げた時刻で並ぶので、少し間を空ける
+  r = await link(sp, v, drive(v));
+  await new Promise(res => setTimeout(res, 1100));   // 登録した時刻で並ぶので、少し間を空ける
 }
 r = await call('POST', '/admin/api/list', {});
 let files = r.data.apps.find(a => a.id === sp).files;
 ok('only the latest two versions are kept', files.length === 2 && files[0].version === '1.2.0' && files[1].version === '1.1.0',
    files.map(f => f.version).join(', '));
-ok('the oldest zip is gone from storage too', env.FILES._m.size === 2);
+ok('the owner sees the links', files[0].url === drive('1.2.0'));
 
-r = await up(sp, '1.2.0', 'speemo_1.2.0b.zip', zip(50));
+r = await link(sp, '1.2.0', drive('fixed'));
 r = await call('POST', '/admin/api/list', {});
 files = r.data.apps.find(a => a.id === sp).files;
-ok('uploading the same version again replaces it', files.length === 2 && files[0].filename === 'speemo_1.2.0b.zip'
-   && env.FILES._m.size === 2);
+ok('registering the same version again replaces its link', files.length === 2 && files[0].url === drive('fixed'));
 
-r = await up(sp, '', 'a.zip', zip(10));
+r = await link(sp, '', drive(1));
 ok('a version is required', r.data.ok === false);
-r = await call('POST', `/admin/upload?app=${sp}&version=9&filename=big.zip`, new Uint8Array(4),
-  { 'content-length': String(200 * 1024 * 1024) });
-ok('a file over the Worker limit is refused', r.status === 413);
+r = await link(sp, '2.0', 'javascript:alert(1)');
+ok('only https links are accepted', r.data.ok === false);
+r = await link(sp, '2.0', 'http://example.com/a.zip');
+ok('not even plain http', r.data.ok === false);
 
 const saved = cookie; cookie = '';
-r = await up(sp, '9.9.9', 'x.zip', zip(10));
-ok('uploading needs the admin login', r.status === 401);
+r = await link(sp, '9.9.9', drive(9));
+ok('registering links needs the admin login', r.status === 401);
 r = await call('GET', '/api/apps');
 const pub = r.data.apps.find(a => a.id === sp);
-ok('the public list shows both versions', pub.files.length === 2 && !('r2_key' in pub.files[0]));
+ok('the public list shows both versions', pub.files.length === 2);
+ok('but not the links themselves', !('url' in pub.files[0]));
 const d = await W.fetch(new Request(BASE + '/dl/' + pub.files[0].id), env);
-const body = Buffer.from(await d.arrayBuffer());
-ok('anyone can download', d.status === 200 && body.toString().startsWith('PK') &&
-   /attachment/.test(d.headers.get('content-disposition')));
-r = await call('GET', '/');
+ok('Download sends you to the registered link', d.status === 302 && d.headers.get('location') === drive('fixed'),
+   d.status + ' ' + d.headers.get('location'));
+const miss = await W.fetch(new Request(BASE + '/dl/99999'), env);
+ok('an unknown download is a 404', miss.status === 404);
 cookie = saved;
+r = await call('POST', '/admin/api/list', {});
+ok('downloads are counted', r.data.apps.find(a => a.id === sp).files[0].downloads === 1);
 
 await call('POST', '/admin/api/app_rename', { id: sp, name: 'SPEEMO' });
-await call('POST', '/admin/api/app_delete', { id: r && sp });
+await call('POST', '/admin/api/app_delete', { id: sp });
 r = await call('POST', '/admin/api/list', {});
-ok('deleting an app removes it and its zips', r.data.apps.length === 1 && env.FILES._m.size === 0);
+ok('deleting an app removes it and its links', r.data.apps.length === 1 &&
+   (await env.DB.prepare('SELECT COUNT(*) AS n FROM files').first()).n === 0);
 
 // ------------------------------------------------------------------
 head('6. nothing the public writes can run in the admin page');

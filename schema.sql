@@ -48,15 +48,14 @@ CREATE TABLE IF NOT EXISTS apps (
   created_at  INTEGER NOT NULL
 );
 
--- 上げた zip（本体は R2）。アプリごとに最新 2 版だけ残す
+-- 配布する版。zip そのものは Google ドライブなどに置き、ここにはリンクだけ持つ。
+-- アプリごとに最新 2 版だけ残す
 CREATE TABLE IF NOT EXISTS files (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   app_id      INTEGER NOT NULL,
   version     TEXT NOT NULL,
-  filename    TEXT NOT NULL,
-  r2_key      TEXT NOT NULL,
-  size        INTEGER NOT NULL,
-  uploaded_at INTEGER NOT NULL,
+  url         TEXT NOT NULL,      -- 配布リンク（https）
+  uploaded_at INTEGER NOT NULL,   -- 登録した時刻（サイトの YY MM DD に出る）
   downloads   INTEGER NOT NULL DEFAULT 0
 );
 

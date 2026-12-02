@@ -15,15 +15,11 @@ const q = (sql, ...a) => env.DB.prepare(sql).bind(...a).run();
 await q("INSERT INTO apps (name, note, sort, created_at) VALUES ('Speemo', 'After Effects / Cinema 4D のイーズ', 1, ?)", t);
 await q("INSERT INTO apps (name, note, sort, created_at) VALUES ('Draw and Sketch', 'After Effects のドローイングエフェクト', 2, ?)", t);
 await q("INSERT INTO apps (name, sort, created_at) VALUES ('N_keys', 3, ?)", t);
-const put = async (app, v, name, size, at) => {
-  const key = `apps/${app}/${at}/${name}`;
-  await env.FILES.put(key, new Uint8Array(Buffer.from('PK' + 'x'.repeat(64))));
-  await q('INSERT INTO files (app_id, version, filename, r2_key, size, uploaded_at, downloads) VALUES (?, ?, ?, ?, ?, ?, 0)',
-    app, v, name, key, size, at);
-};
-await put(1, '1.2.0', 'speemo_1.2.0.zip', 412000, t - 86400);
-await put(1, '1.1.0', 'speemo_1.1.0.zip', 398000, t - 86400 * 40);
-await put(2, '0.9.3', 'DrawAndSketch_0.9.3.zip', 8400000, t - 86400 * 5);
+const put = (app, v, url, at) =>
+  q('INSERT INTO files (app_id, version, url, uploaded_at, downloads) VALUES (?, ?, ?, ?, 0)', app, v, url, at);
+await put(1, '1.2.0', 'https://drive.google.com/file/d/EXAMPLE120/view', t - 86400);
+await put(1, '1.1.0', 'https://drive.google.com/file/d/EXAMPLE110/view', t - 86400 * 40);
+await put(2, '0.9.3', 'https://drive.google.com/file/d/EXAMPLE093/view', t - 86400 * 5);
 await q("INSERT INTO requests (email, name, created_at, status) VALUES ('taro@example.com', 'たろう', ?, 'pending')", t - 3600);
 await q("INSERT INTO requests (email, name, created_at, status) VALUES ('hanako@example.com', 'はなこ', ?, 'pending')", t - 600);
 

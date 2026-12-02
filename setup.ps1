@@ -5,19 +5,18 @@
 #   Cloudflare の API を叩いて、
 #     ① D1 データベース（台帳）を作る
 #     ② 表を作る（何度流しても壊れない）
-#     ③ R2 バケット（配布する zip の置き場）を作る
-#     ④ Worker（サイト本体）を置き、D1・R2・パスワード・秘密鍵をつなぐ
-#     ⑤ 公開して、生きているか確かめる
+#     ③ Worker（サイト本体）を置き、D1・パスワード・秘密鍵をつなぐ
+#     ④ 公開して、生きているか確かめる
+#   配布する zip は Google ドライブなどに置き、管理画面でリンクを登録する
+#   （Cloudflare の R2 は使わないので、クレジットカードの登録は要らない）
 #   までを全部やります。worker.js を直したときも、同じコマンドで更新できます。
 #
 #   使い方:
 #     .\setup.ps1 -Token "<APIトークン>" -AdminPass "<管理画面のパスワード>"
 #
-#   トークンに要る権限（Account の 3 つ）:
-#     Workers Scripts : Edit / D1 : Edit / Workers R2 Storage : Edit
+#   トークンに要る権限（Account の 2 つ）:
+#     Workers Scripts : Edit / D1 : Edit
 #
-#   ★R2 はアカウントで一度だけ «有効にする» 操作が要ります（ダッシュボードの R2 を開く）。
-#     無料枠（10GB）でも支払い方法の登録を求められることがあります。
 #   ★署名の秘密鍵は %USERPROFILE%\.nunnu\sign_key.jwk から読みます。
 #     リポジトリには絶対に入れないこと。無くすと全プラグインの公開鍵を差し替えることになるので、
 #     安全な場所に控えを取っておいてください。
@@ -29,7 +28,6 @@ param(
     [string] $AccountId = "",
     [string] $WorkerName = "nunnu",
     [string] $DbName = "nunnu",
-    [string] $Bucket = "nunnu-files",
     [string] $KeyFile = (Join-Path $env:USERPROFILE ".nunnu\sign_key.jwk"),
     # プラグインに埋め込んである接続先。違っていたら最後に知らせる
     [string] $ExpectedHost = "https://nunnu.kotja061530556.workers.dev"
@@ -65,18 +63,10 @@ function CF($method, $path, $body) {
         if ($detail -match "7403|9109|10000|Authentication|Unauthorized|not authorized|permission") {
             $hint = @"
 
-  たぶん «トークンの権限不足» です。次の 3 つが入っているか確かめてください:
+  たぶん «トークンの権限不足» です。次の 2 つが入っているか確かめてください:
       Account / Workers Scripts    / Edit
       Account / D1                 / Edit
-      Account / Workers R2 Storage / Edit
   作り直す場合: https://dash.cloudflare.com/profile/api-tokens → Create Token → Custom
-"@
-        }
-        if ($path -match "/r2/" -and $detail -match "10042|not enabled|enable R2") {
-            $hint = @"
-
-  このアカウントで R2 がまだ有効になっていません。
-  https://dash.cloudflare.com/$AccountId/r2 を開いて有効にしてから、もう一度流してください。
 "@
         }
         Die "$method $path に失敗しました`n`n  Cloudflare の返事:`n$detail$hint"
@@ -143,21 +133,12 @@ foreach ($sql in ($sqlOnly -split ";" | ForEach-Object { $_.Trim() } | Where-Obj
 Say "$n 文を流しました"
 
 # ---------------------------------------------------------------------
-Step "R2 バケットを用意しています"
-$have = $false
-$bl = CF GET "/accounts/$AccountId/r2/buckets" $null
-foreach ($b in $bl.result.buckets) { if ($b.name -eq $Bucket) { $have = $true } }
-if ($have) { Say "すでにありました: $Bucket" }
-else { CF POST "/accounts/$AccountId/r2/buckets" @{ name = $Bucket } | Out-Null; Say "作りました: $Bucket" }
-
-# ---------------------------------------------------------------------
 Step "Worker を置いています"
 $metadata = @{
     main_module        = "worker.js"
     compatibility_date = "2024-11-01"
     bindings           = @(
         @{ type = "d1";          name = "DB";         id = $dbId },
-        @{ type = "r2_bucket";   name = "FILES";      bucket_name = $Bucket },
         @{ type = "secret_text"; name = "ADMIN_PASS"; text = $AdminPass },
         @{ type = "secret_text"; name = "SIGN_KEY";   text = $signKey }
     )

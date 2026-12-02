@@ -1,7 +1,6 @@
 // harness.mjs — worker.js を Cloudflare の外（Node 22）で動かすための器。
 //
 //   D1  → node:sqlite（同じ SQLite なので SQL はそのまま通る）
-//   R2  → メモリ上の Map
 //   秘密 → テスト用に毎回作る ECDSA の鍵 / 仮のパスワード
 //
 //   test/site.test.mjs と test/dev.mjs の両方から使う。
@@ -29,28 +28,11 @@ export function makeD1() {
   return { prepare: sql => new Stmt(db, sql), _db: db };
 }
 
-export function makeR2() {
-  const m = new Map();
-  return {
-    _m: m,
-    async put(key, body) {
-      const buf = body instanceof ReadableStream ? Buffer.from(await new Response(body).arrayBuffer())
-        : Buffer.from(body instanceof ArrayBuffer ? new Uint8Array(body) : body);
-      m.set(key, buf);
-    },
-    async get(key) {
-      const b = m.get(key);
-      return b ? { body: new Blob([b]).stream() } : null;
-    },
-    async delete(key) { m.delete(key); },
-  };
-}
-
 export async function makeEnv(extra = {}) {
   const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
   const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
   return {
-    DB: makeD1(), FILES: makeR2(), ADMIN_PASS: 'test-pass',
+    DB: makeD1(), ADMIN_PASS: 'test-pass',
     SIGN_KEY: JSON.stringify(jwk), _publicKey: kp.publicKey, ...extra,
   };
 }

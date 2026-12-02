@@ -4,12 +4,14 @@
 //
 //   1 つのサイトで全部やる。
 //     ユーザー   /           ライセンスの申請 + アプリのダウンロード
-//     オーナー   /admin      申請の承認 / 拒否、ライセンス管理、zip のアップロード
+//     オーナー   /admin      申請の承認 / 拒否、ライセンス管理、配布リンクの登録
 //     プラグイン /v1/...     アクティベートと照合（Draw and Sketch / Speemo ほか）
 //
+//   配布する zip そのものは置かない。オーナーが Google ドライブなどに上げ、
+//   その «共有リンク» を版ごとに登録する。Download を押すとそこへ飛ぶ。
+//
 //   つなぐもの（setup.ps1 が全部やる）
-//     DB          D1 データベース（台帳）
-//     FILES       R2 バケット（配布する zip）
+//     DB          D1 データベース（台帳。配布リンクもここ）
 //     ADMIN_PASS  管理画面のパスワード
 //     SIGN_KEY    応答に署名する «秘密鍵»（ECDSA P-256 の JWK）
 //
@@ -24,8 +26,6 @@
 
 const OFFLINE_GRACE_SEC = 7 * 24 * 60 * 60;    // 署名の有効期限（＝オフラインで使える日数）
 const KEEP_VERSIONS = 2;                        // アプリごとに残す版（最新と 1 つ前）
-const STORAGE_CAP = 9.5 * 1024 ** 3;            // R2 の無料枠 10GB を超えないように
-const MAX_UPLOAD = 95 * 1024 ** 2;              // Worker が受け取れる本文は 100MB まで
 const ADMIN_TTL = 12 * 60 * 60;                 // 管理画面のログインが続く時間
 const KEY_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ';   // 読み間違えやすい I L O U 0 1 を外す
 
@@ -66,6 +66,14 @@ function makeKey() {
 const normKey = s => String(s || '').trim().toUpperCase();
 const normEmail = s => String(s || '').trim().toLowerCase();
 const isEmail = s => /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/.test(s);
+
+//   配布リンクは https のものだけ（javascript: などを踏ませない）
+function cleanUrl(s) {
+  try {
+    const u = new URL(String(s || '').trim());
+    return (u.protocol === 'https:' && u.hostname) ? u.href : '';
+  } catch { return ''; }
+}
 
 async function logEvent(env, key, kind, detail) {
   try {
@@ -195,9 +203,11 @@ async function listApps(env, withAll) {
     const fs = files.filter(f => f.app_id === a.id);
     return {
       id: a.id, name: a.name, note: a.note || '',
-      files: (withAll ? fs : fs.slice(0, KEEP_VERSIONS)).map(f => ({
-        id: f.id, version: f.version, filename: f.filename, size: f.size, uploaded_at: f.uploaded_at,
-      })),
+      files: (withAll ? fs : fs.slice(0, KEEP_VERSIONS)).map(f => {
+        const o = { id: f.id, version: f.version, uploaded_at: f.uploaded_at };
+        if (withAll) { o.url = f.url; o.downloads = f.downloads; }   // リンクそのものはオーナーにだけ見せる
+        return o;
+      }),
     };
   });
 }
@@ -226,21 +236,14 @@ async function apiRequest(req, env) {
   return json({ ok: true, msg: '申請しました。承認されたらお知らせします' });
 }
 
-//   ダウンロード（だれでも。使えるかどうかはライセンスで決まる）
+//   ダウンロード（だれでも。使えるかどうかはライセンスで決まる）。
+//   登録された配布リンク（Google ドライブなど）へ飛ばす。ここを通すのは回数を数えるため
 async function download(env, id) {
   const f = await env.DB.prepare('SELECT * FROM files WHERE id = ?').bind(id).first();
-  if (!f) return new Response('見つかりません', { status: 404 });
-  const obj = await env.FILES.get(f.r2_key);
-  if (!obj) return new Response('見つかりません', { status: 404 });
+  const url = f && cleanUrl(f.url);
+  if (!url) return new Response('見つかりません', { status: 404 });
   await env.DB.prepare('UPDATE files SET downloads = downloads + 1 WHERE id = ?').bind(id).run();
-  return new Response(obj.body, {
-    headers: {
-      'content-type': 'application/zip',
-      'content-length': String(f.size),
-      'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(f.filename)}`,
-      'cache-control': 'no-store',
-    },
-  });
+  return new Response(null, { status: 302, headers: { location: url, 'cache-control': 'no-store' } });
 }
 
 // -------------------------------------------------------------------
@@ -280,57 +283,14 @@ const logoutCookie = { 'set-cookie': 'nsadm=; Path=/; HttpOnly; Secure; SameSite
 // -------------------------------------------------------------------
 //  管理画面の API
 // -------------------------------------------------------------------
-async function deleteFile(env, f) {
-  try { await env.FILES.delete(f.r2_key); } catch (e) {}
-  await env.DB.prepare('DELETE FROM files WHERE id = ?').bind(f.id).run();
-}
-
 //   最新 KEEP_VERSIONS 版より古いものを消す
 async function prune(env, appId) {
   const fs = (await env.DB.prepare('SELECT * FROM files WHERE app_id = ? ORDER BY uploaded_at DESC, id DESC')
     .bind(appId).all()).results || [];
-  for (const f of fs.slice(KEEP_VERSIONS)) await deleteFile(env, f);
-  return Math.max(0, fs.length - KEEP_VERSIONS);
-}
-
-async function storageUsed(env) {
-  const r = await env.DB.prepare('SELECT COALESCE(SUM(size), 0) AS n FROM files').first();
-  return r ? r.n : 0;
-}
-
-//   zip のアップロード。本文がそのままファイル（multipart にしない。
-//   大きいファイルでも Worker が丸ごと抱え込まずに R2 へ流せる）
-async function adminUpload(req, env, url) {
-  const appId = Number(url.searchParams.get('app'));
-  const version = String(url.searchParams.get('version') || '').trim().slice(0, 40);
-  const filename = String(url.searchParams.get('filename') || '').trim().slice(0, 120)
-    .replace(/[\\/:*?"<>|]/g, '_');
-  const size = Number(req.headers.get('content-length') || 0);
-
-  const app = await env.DB.prepare('SELECT * FROM apps WHERE id = ?').bind(appId).first();
-  if (!app) return json({ ok: false, msg: 'アプリが見つかりません' }, 400);
-  if (!version) return json({ ok: false, msg: 'バージョンを入れてください' }, 400);
-  if (!filename) return json({ ok: false, msg: 'ファイル名がありません' }, 400);
-  if (!(size > 0)) return json({ ok: false, msg: 'ファイルが空です' }, 400);
-  if (size > MAX_UPLOAD) return json({ ok: false, msg: '1 ファイル 95MB までです' }, 413);
-
-  //   同じ版を上げ直したら置き換える
-  const same = await env.DB.prepare('SELECT * FROM files WHERE app_id = ? AND version = ?')
-    .bind(appId, version).first();
-  const freed = same ? same.size : 0;
-  if ((await storageUsed(env)) - freed + size > STORAGE_CAP) {
-    return json({ ok: false, msg: '保存容量（10GB の無料枠）を超えるので上げられません' }, 413);
+  for (const f of fs.slice(KEEP_VERSIONS)) {
+    await env.DB.prepare('DELETE FROM files WHERE id = ?').bind(f.id).run();
   }
-
-  const r2key = `apps/${appId}/${now()}-${crypto.randomUUID()}/${filename}`;
-  await env.FILES.put(r2key, req.body, { httpMetadata: { contentType: 'application/zip' } });
-  if (same) await deleteFile(env, same);
-
-  await env.DB.prepare('INSERT INTO files (app_id, version, filename, r2_key, size, uploaded_at, downloads) ' +
-    'VALUES (?, ?, ?, ?, ?, ?, 0)').bind(appId, version, filename, r2key, size, now()).run();
-  const removed = await prune(env, appId);
-  await logEvent(env, null, 'admin', `upload ${app.name} ${version} (${size} bytes)`);
-  return json({ ok: true, removed });
+  return Math.max(0, fs.length - KEEP_VERSIONS);
 }
 
 async function adminApi(req, env, action) {
@@ -343,7 +303,6 @@ async function adminApi(req, env, action) {
       licenses: await q('SELECT * FROM licenses ORDER BY created_at DESC'),
       machines: await q('SELECT * FROM machines'),
       apps: await listApps(env, true),
-      used: await storageUsed(env), cap: STORAGE_CAP,
     });
   }
 
@@ -403,15 +362,30 @@ async function adminApi(req, env, action) {
   }
   if (action === 'app_delete') {
     const id = Number(b.id);
-    const fs = (await env.DB.prepare('SELECT * FROM files WHERE app_id = ?').bind(id).all()).results || [];
-    for (const f of fs) await deleteFile(env, f);
+    await env.DB.prepare('DELETE FROM files WHERE app_id = ?').bind(id).run();
     await env.DB.prepare('DELETE FROM apps WHERE id = ?').bind(id).run();
     await logEvent(env, null, 'admin', `app deleted ${id}`);
     return json({ ok: true });
   }
+  if (action === 'link_add') {
+    //   版と配布リンク（Google ドライブの共有リンクなど）を登録する。
+    //   同じ版をもう一度登録したらリンクを差し替える。最新 2 版だけ残す
+    const appId = Number(b.app);
+    const version = String(b.version || '').trim().slice(0, 40);
+    const url = cleanUrl(b.url);
+    const app = await env.DB.prepare('SELECT * FROM apps WHERE id = ?').bind(appId).first();
+    if (!app) return json({ ok: false, msg: 'アプリが見つかりません' }, 400);
+    if (!version) return json({ ok: false, msg: 'バージョンを入れてください' }, 400);
+    if (!url) return json({ ok: false, msg: 'https で始まるリンクを入れてください' }, 400);
+    await env.DB.prepare('DELETE FROM files WHERE app_id = ? AND version = ?').bind(appId, version).run();
+    await env.DB.prepare('INSERT INTO files (app_id, version, url, uploaded_at, downloads) VALUES (?, ?, ?, ?, 0)')
+      .bind(appId, version, url, t).run();
+    const removed = await prune(env, appId);
+    await logEvent(env, null, 'admin', `link ${app.name} ${version}`);
+    return json({ ok: true, removed });
+  }
   if (action === 'file_delete') {
-    const f = await env.DB.prepare('SELECT * FROM files WHERE id = ?').bind(Number(b.id)).first();
-    if (f) await deleteFile(env, f);
+    await env.DB.prepare('DELETE FROM files WHERE id = ?').bind(Number(b.id)).run();
     return json({ ok: true });
   }
 
@@ -483,7 +457,6 @@ export default {
       //   クッキーは SameSite=Strict。さらに書き込みは同じサイトからのものだけ受ける
       const origin = req.headers.get('origin');
       if (POST && origin && origin !== url.origin) return json({ ok: false, msg: 'forbidden' }, 403);
-      if (POST && path === '/admin/upload') return adminUpload(req, env, url);
       if (POST && path.startsWith('/admin/api/')) return adminApi(req, env, path.slice('/admin/api/'.length));
     }
     return new Response('Not found', { status: 404 });
@@ -540,7 +513,7 @@ const STYLE = `
   .empty { color: #555; font-size: 12px; }
   .up { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
   .up .in { width: 110px; font-size: 13px; }
-  .up input[type=file] { color: var(--dim); font-size: 11px; max-width: 200px; }
+  .up .in.url { width: 260px; }
   .x { width: 26px; height: 26px; padding: 0; justify-content: center; }
   .tools { display: flex; gap: 10px; padding: 22px 40px 60px; border-top: 1px solid var(--line); align-items: center; }
   .tools .in { width: 260px; }
@@ -609,7 +582,7 @@ function page(admin) {
 </section>
 <div class="apphead rule">APP</div>
 <div id="apps"></div>
-${admin ? '<div class="tools"><input class="in" id="newapp" placeholder="アプリ名"><button class="btn" id="addapp">+ Add</button><span class="usage" id="usage"></span></div>' : ''}
+${admin ? '<div class="tools"><input class="in" id="newapp" placeholder="アプリ名"><button class="btn" id="addapp">+ Add</button></div>' : ''}
 <script>
 const ADMIN = ${admin ? 'true' : 'false'};
 const $ = id => document.getElementById(id);
@@ -618,7 +591,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
 const ymd = t => { const d = new Date(t * 1000); const p = n => String(n).padStart(2, '0');
   return [p(d.getFullYear() % 100), p(d.getMonth() + 1), p(d.getDate())]; };
 const when = t => t ? new Date(t * 1000).toLocaleString('ja-JP') : '—';
-const mb = n => n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : (n / 1048576).toFixed(1) + ' MB';
+const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
 function say(el, text, cls) { el.textContent = text || ''; el.className = 'msg' + (cls ? ' ' + cls : ''); }
 
 async function post(path, body) {
@@ -745,17 +718,17 @@ function appsHtml(apps) {
     let right = '';
     if (ADMIN) {
       right = a.files.map(f => '<div class="file"><div class="meta"><b>v' + esc(f.version) + '</b><br>' +
-        esc(f.filename) + ' · ' + mb(f.size) + ' · ' + when(f.uploaded_at) + '</div>' +
-        '<a class="btn ghost x" href="/dl/' + f.id + '" title="ダウンロード">↓</a>' +
+        esc(host(f.url)) + ' · ' + when(f.uploaded_at) + ' · ' + (f.downloads || 0) + ' DL</div>' +
+        '<a class="btn ghost x" href="' + esc(f.url) + '" target="_blank" rel="noopener" title="リンクを開く">↗</a>' +
         '<button class="btn hot x" data-fd="' + f.id + '" title="この版を消す">×</button></div>').join('') +
         '<div class="up"><input class="in" placeholder="version" id="ver' + a.id + '">' +
-        '<input type="file" accept=".zip,application/zip" id="file' + a.id + '">' +
-        '<button class="btn" data-up="' + a.id + '">Upload</button></div>' +
+        '<input class="in url" placeholder="Google ドライブの共有リンク" id="url' + a.id + '">' +
+        '<button class="btn" data-up="' + a.id + '">Add</button></div>' +
         '<div class="sub" id="upmsg' + a.id + '">最新と 1 つ前の 2 版を残し、それより古い版は自動で消えます</div>';
     } else {
       right = a.files.length ? a.files.map((f, i) => '<div class="file"><div class="meta"><b>v' + esc(f.version) +
-        '</b>' + (i === 0 ? '' : ' <span>(1 つ前)</span>') + '<br>' + mb(f.size) + '</div>' +
-        '<a class="btn dl" href="/dl/' + f.id + '"><span>Download</span><span>↓</span></a></div>').join('')
+        '</b>' + (i === 0 ? '' : ' <span>(1 つ前)</span>') + '<br>' + when(f.uploaded_at).split(' ')[0] + '</div>' +
+        '<a class="btn dl" href="/dl/' + f.id + '" target="_blank" rel="noopener"><span>Download</span><span>↓</span></a></div>').join('')
         : '<div class="empty">準備中</div>';
     }
     return '<div class="app"><div>' + dateHtml(latest && latest.uploaded_at) +
@@ -766,20 +739,10 @@ function appsHtml(apps) {
   }).join('');
 }
 
-function upload(id) {
-  const f = $('file' + id).files[0], v = $('ver' + id).value.trim(), m = $('upmsg' + id);
-  if (!v) { m.textContent = 'バージョンを入れてください'; return; }
-  if (!f) { m.textContent = 'zip を選んでください'; return; }
-  const x = new XMLHttpRequest();
-  x.open('POST', '/admin/upload?app=' + id + '&version=' + encodeURIComponent(v) +
-    '&filename=' + encodeURIComponent(f.name));
-  x.upload.onprogress = e => { if (e.lengthComputable) m.textContent = 'アップロード中 ' + Math.round(e.loaded / e.total * 100) + '%'; };
-  x.onload = () => {
-    let d = {}; try { d = JSON.parse(x.responseText); } catch (e) {}
-    if (d.ok) load(); else m.textContent = d.msg || ('失敗しました (' + x.status + ')');
-  };
-  x.onerror = () => { m.textContent = '送れませんでした'; };
-  x.send(f);
+async function addLink(id) {
+  const m = $('upmsg' + id);
+  const d = await api('link_add', { app: id, version: $('ver' + id).value, url: $('url' + id).value });
+  if (d.ok) load(); else m.textContent = d.msg || '登録できませんでした';
 }
 
 async function load() {
@@ -792,17 +755,16 @@ async function load() {
   if (!DATA.apps) return;
   adminLicense();
   $('apps').innerHTML = appsHtml(DATA.apps);
-  $('usage').textContent = 'STORAGE ' + mb(DATA.used) + ' / ' + mb(DATA.cap);
 }
 
 if (ADMIN) {
   $('apps').onclick = async e => {
     const t = e.target.closest('button');
     if (!t) return;
-    if (t.dataset.up) upload(t.dataset.up);
+    if (t.dataset.up) addLink(t.dataset.up);
     else if (t.dataset.fd) { if (confirm('この版を消します')) { await api('file_delete', { id: t.dataset.fd }); load(); } }
     else if (t.dataset.ad) {
-      if (!confirm('このアプリと、上げてある zip をすべて消します')) return;
+      if (!confirm('このアプリと、登録したリンクをすべて消します（ドライブのファイルはそのまま残ります）')) return;
       await api('app_delete', { id: t.dataset.ad }); load();
     }
   };
