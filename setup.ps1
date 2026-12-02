@@ -3,8 +3,9 @@
 # =====================================================================
 #
 #   Cloudflare の API を叩いて、
-#     ① D1 データベース（台帳）を作る
-#     ② 表を作る（何度流しても壊れない）
+#     ① D1 データベース（台帳）を用意する。既定では Draw and Sketch のときの
+#        台帳（drawandsketch）をそのまま使う
+#     ② 表を作る / 古い台帳を新しい形に直す（何度流しても壊れない）
 #     ③ Worker（サイト本体）を置き、D1・パスワード・秘密鍵をつなぐ
 #     ④ 公開して、生きているか確かめる
 #   配布する zip は Google ドライブなどに置き、管理画面でリンクを登録する
@@ -27,7 +28,10 @@ param(
     [Parameter(Mandatory = $true)][string] $AdminPass,
     [string] $AccountId = "",
     [string] $WorkerName = "nunnu",
-    [string] $DbName = "nunnu",
+    # Draw and Sketch のときの台帳を引き継ぐ
+    [string] $DbName = "drawandsketch",
+    # 置き換えたあとに消す古い Worker（Draw and Sketch のときのサーバ）。消さないなら ""
+    [string] $OldWorker = "das-license",
     [string] $KeyFile = (Join-Path $env:USERPROFILE ".nunnu\sign_key.jwk"),
     # プラグインに埋め込んである接続先。違っていたら最後に知らせる
     [string] $ExpectedHost = "https://nunnu.kotja061530556.workers.dev"
@@ -71,6 +75,15 @@ function CF($method, $path, $body) {
         }
         Die "$method $path に失敗しました`n`n  Cloudflare の返事:`n$detail$hint"
     }
+}
+
+#   失敗しても止まらない POST（«もう済んでいる» かもしれない操作用）
+function CFQuiet($path, $body) {
+    try {
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Depth 20 -Compress))
+        return Invoke-RestMethod -Method POST -Uri "$API$path" -Headers @{ "Authorization" = "Bearer $Token" } `
+               -ContentType "application/json; charset=utf-8" -Body $bytes
+    } catch { return $null }
 }
 
 function CFTry($method, $path) {
@@ -132,6 +145,11 @@ foreach ($sql in ($sqlOnly -split ";" | ForEach-Object { $_.Trim() } | Where-Obj
 }
 Say "$n 文を流しました"
 
+#   Draw and Sketch のときの台帳には licenses.name（申請の名前）が無い。足しておく。
+#   もうあるときは «duplicate column» で失敗するだけなので、気にしない
+$r = CFQuiet "/accounts/$AccountId/d1/database/$dbId/query" @{ sql = "ALTER TABLE licenses ADD COLUMN name TEXT;" }
+if ($r) { Say "古い台帳に «名前» の欄を足しました" } else { Say "台帳はもう新しい形です" }
+
 # ---------------------------------------------------------------------
 Step "Worker を置いています"
 $metadata = @{
@@ -169,6 +187,19 @@ if (-not $subName) {
 CF POST "/accounts/$AccountId/workers/scripts/$WorkerName/subdomain" @{ enabled = $true; previews_enabled = $false } | Out-Null
 $base = "https://$WorkerName.$subName.workers.dev"
 Say $base
+
+#   古いサーバ（Draw and Sketch のとき）を片付ける。新しいサイトが同じ台帳を使っているので、
+#   消してもライセンスの記録は消えない
+if ($OldWorker -ne "" -and $OldWorker -ne $WorkerName) {
+    $old = CFTry GET "/accounts/$AccountId/workers/scripts/$OldWorker/settings"
+    if ($old) {
+        try {
+            Invoke-RestMethod -Method DELETE -Uri "$API/accounts/$AccountId/workers/scripts/$OldWorker" `
+                -Headers @{ "Authorization" = "Bearer $Token" } | Out-Null
+            Say "古いサーバを消しました: $OldWorker"
+        } catch { Say "古いサーバ $OldWorker を消せませんでした（ダッシュボードから消してください）" }
+    }
+}
 
 Step "生きているか確かめています"
 $ok = $false
